@@ -1,3 +1,24 @@
+# ---------------------------------------------------------------------------
+# TANK CALIBRATION — the only thing to change when sensors are moved or the
+# tank is replaced. Index = level_top (0..8) = number of consecutive wet
+# sensors from the bottom. Measured 2026-09-18 on the ~7 L tank; the steps are
+# strongly non-linear because the tank lies on its side.
+#
+#   top:            0    1*   2*   3*    4     5     6     7     8
+#   wet up to:      -   S1   S2   S3    S4    S5    S6    S7    S8
+#
+# (*) PROVISIONAL — S1/S2/S3 are INTERPOLATED, never measured. They sit at
+#     three distinct heights on the tank, somewhere between 0 and 0.5 L, but
+#     the exact volumes are unknown. The estimates below are deliberately
+#     biased LOW (under a straight line from 0 to 0.5) so the "running out"
+#     warning fires early rather than late. Replace with measured values when
+#     you get the chance; nothing else in the file needs to change.
+# ---------------------------------------------------------------------------
+substitutions:
+  volume_min_l:    "0, 0.1, 0.2, 0.35,  0.5,  1.0,  2.0,  4.0,  6.0"
+  volume_max_l:    "0, 0.2, 0.35, 0.5,  1.0,  2.0,  4.0,  6.0,  7.0"
+  tank_capacity_l: "7.0"
+
 esphome:
   # Hostname for the device; mac_suffix differentiates multiple units
   name: espfreezanz
@@ -166,6 +187,20 @@ button:
           addr: 0x20
 
   - platform: template
+    name: "Reset Flow Calibration"
+    id: btn_reset_flow_cal
+    icon: "mdi:restart-alert"
+    entity_category: "config"
+    on_press:
+      - lambda: |-
+          // Press after changing the dispensing screw: the flow rate changed,
+          // so every measured band time is now wrong. Does NOT reset the
+          // cumulative pump runtime.
+          for (int i = 0; i < 9; i++) { id(band_mark)[i] = 0; id(band_seconds)[i] = 0; }
+          id(band_mark)[id(level_top)] = id(pump_seconds_total);
+          ESP_LOGW("cal", "Flow calibration reset - band times cleared, re-armed at level %d", id(level_top));
+
+  - platform: template
     name: "I2C Bus Scan"
     icon: "mdi:magnify-scan"
     entity_category: "diagnostic"
@@ -203,8 +238,11 @@ text_sensor:
     id: repellentliquid_status
     icon: "mdi:bottle-tonic"
     lambda: |-
-      const int top = id(level_top);   // see recompute_level
-      if (top == 0) return {"Empty"};
+      // Thresholds on the ladder step, not on litres: S1..S3 are provisional
+      // estimates, so litre-based thresholds would silently shift meaning the
+      // day they get recalibrated. The step is the actual measurement.
+      const int top = id(level_top);
+      if (top == 0) return {"Empty"};      // S1 dry = literally nothing
       if (top <= 2) return {"Critical"};
       if (top <= 4) return {"Warning"};
       return {"OK"};
@@ -318,8 +356,164 @@ sensor:
     accuracy_decimals: 0
     icon: "mdi:bottle-tonic"
     lambda: |-
-      const int top = id(level_top);   // see recompute_level
-      return top * 12.5f;
+      // Derived from the volume table, not from a linear step: 4 of 8 sensors
+      // is 0.5 L of 7, i.e. ~7 %, not 50 %.
+      static const float VOL[9] = {${volume_min_l}};
+      const int top = id(level_top);
+      // Exception: report a full tank as 100 %. The honest lower bound at
+      // top=8 is 6 L of 7 (85.7 %), so this one step is by convention, not
+      // measurement. "Repellent Volume" still reports the true 6.0 L.
+      if (top == 8) return 100.0f;
+      return VOL[top] / ${tank_capacity_l} * 100.0f;
+    update_interval: 10s
+
+  - platform: template
+    name: "Pump Runtime Total"
+    id: pump_runtime_total
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    icon: "mdi:pump"
+    lambda: return (float) id(pump_seconds_total);
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S1 pump seconds"
+    id: band_seconds_s1
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[1];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S2 pump seconds"
+    id: band_seconds_s2
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[2];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S3 pump seconds"
+    id: band_seconds_s3
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[3];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S4 pump seconds"
+    id: band_seconds_s4
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[4];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S5 pump seconds"
+    id: band_seconds_s5
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[5];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S6 pump seconds"
+    id: band_seconds_s6
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[6];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S7 pump seconds"
+    id: band_seconds_s7
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[7];
+    update_interval: 30s
+
+  - platform: template
+    name: "Band S8 pump seconds"
+    id: band_seconds_s8
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: "diagnostic"
+    icon: "mdi:timer-sand"
+    lambda: return (float) id(band_seconds)[8];
+    update_interval: 30s
+
+  - platform: template
+    name: "Repellent Level Step"
+    id: repellent_level_step
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: "diagnostic"
+    icon: "mdi:stairs"
+    lambda: |-
+      // 0..8 = consecutive wet sensors. Unquantised truth: use this in
+      // automations that care about a specific sensor, not the percentage.
+      return (float) id(level_top);
+    update_interval: 10s
+
+  - platform: template
+    name: "Repellent Volume"
+    id: repellent_volume
+    unit_of_measurement: "L"
+    device_class: volume_storage
+    state_class: measurement
+    accuracy_decimals: 1
+    icon: "mdi:bottle-tonic"
+    lambda: |-
+      // Lower bound of the band: you have AT LEAST this much.
+      static const float VOL[9] = {${volume_min_l}};
+      return VOL[id(level_top)];
+    update_interval: 10s
+
+  - platform: template
+    name: "Repellent Volume (upper bound)"
+    id: repellent_volume_max
+    unit_of_measurement: "L"
+    device_class: volume_storage
+    state_class: measurement
+    accuracy_decimals: 1
+    entity_category: "diagnostic"
+    icon: "mdi:bottle-tonic-outline"
+    lambda: |-
+      // The ladder gives a band, not a point: this is its top edge.
+      static const float VOL[9] = {${volume_max_l}};
+      return VOL[id(level_top)];
     update_interval: 10s
 
 
@@ -934,6 +1128,22 @@ globals:
     restore_value: no
     initial_value: 'false'
 
+  # --- flow calibration (survives reboots) ---------------------------------
+  # pump_seconds_total : cumulative pump runtime.
+  # band_mark[n]       : pump_seconds_total when the level dropped TO n.
+  # band_seconds[n]    : pump seconds spent at level n = time to drain the
+  #                      volume between VOL[n] and VOL[n-1].
+  - id: pump_seconds_total
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: band_mark
+    type: uint32_t[9]
+    restore_value: yes
+  - id: band_seconds
+    type: uint32_t[9]
+    restore_value: yes
+
   - id: rtc_address
     type: uint8_t
     restore_value: no
@@ -1156,6 +1366,8 @@ script:
       - script.execute: buzzer_stop_sequence
       - lambda: |-
           ESP_LOGI("pump", "Pump OFF — cycle complete");
+          if (id(action_running))
+            id(pump_seconds_total) += (millis() - id(pump_start_time)) / 1000;
           id(action_running) = false;
           id(sw_pump_on_switch).turn_off();
           id(pump_time_remaining).publish_state(NAN);
@@ -1172,6 +1384,8 @@ script:
           level: 0%
       - lambda: |-
           ESP_LOGI("pump", "Pump force stopped");
+          if (id(action_running))
+            id(pump_seconds_total) += (millis() - id(pump_start_time)) / 1000;
           id(pre_cycle_running) = false;
           id(action_running) = false;
           id(sw_pump_on_switch).turn_off();
@@ -1437,6 +1651,19 @@ script:
           }
           bool gap = false;
           for (int i = top; i < 8; i++) if (lv[i]) gap = true;
+
+          // Band timing: close the band we were in, arm the next one.
+          const int prev = id(level_top);
+          const uint32_t now_s = id(pump_seconds_total);
+          if (top < prev) {                 // a sensor went dry
+            if (id(band_mark)[prev] > 0)
+              id(band_seconds)[prev] = now_s - id(band_mark)[prev];
+            id(band_mark)[top] = now_s;
+          } else if (top > prev) {          // refilled: old marks are void
+            for (int i = 0; i < 9; i++) id(band_mark)[i] = 0;
+            id(band_mark)[top] = now_s;
+          }
+
           id(level_top) = top;
           id(level_gap) = gap;
 
