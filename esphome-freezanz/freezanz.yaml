@@ -24,7 +24,7 @@ esphome:
   name: espfreezanz
   friendly_name: Freezanz
   includes:
-    - mcp_tools.h          # portable I2C / MCP23017 diagnostics (C++)
+    - mcp_tools/mcp_tools.h   # portable I2C / MCP23017 diagnostics (C++)
   on_boot:
     priority: 600
     then:
@@ -40,7 +40,7 @@ esphome:
 # are declared in the button: section below, one per chip.
 packages:
   mcp_tools: !include
-    file: mcp_tools.yaml
+    file: mcp_tools/mcp_tools.yaml
     vars:
       i2c_id: bus_i2c
 

@@ -1,0 +1,3 @@
+[submodule "esphome-freezanz/mcp_tools"]
+	path = esphome-freezanz/mcp_tools
+	url = https://github.com/Rocco83/esphome-mcp-tools.git
