@@ -26,14 +26,20 @@ esphome:
   includes:
     - mcp_tools/mcp_tools.h   # portable I2C / MCP23017 diagnostics (C++)
   on_boot:
-    priority: 600
-    then:
-      - script.execute: recompute_level
-      - script.execute: update_sensors
-      - script.execute: rtc_read_time
-      - lambda: |-
-          id(pump_time_remaining).publish_state(NAN);
-          id(pump_progress).publish_state(NAN);
+    - priority: 600
+      then:
+        - script.execute: recompute_level
+        - script.execute: update_sensors
+        - script.execute: rtc_read_time
+        - lambda: |-
+            id(pump_time_remaining).publish_state(NAN);
+            id(pump_progress).publish_state(NAN);
+    # The running partition cannot change while the firmware runs, so the
+    # OTA Partition sensor polls "never" and is published exactly once, here,
+    # instead of re-reading a constant every 60s.
+    - priority: -100
+      then:
+        - component.update: ota_partition
 
 # Shared, project-agnostic diagnostics. Provides the scripts
 # dump_mcp23017_registers(addr) and i2c_bus_scan; the buttons that call them
@@ -214,9 +220,13 @@ text_sensor:
     icon: "mdi:chip"
     entity_category: "diagnostic"
     lambda: |-
+      // Guard the null. esp_ota_get_running_partition() is documented to return
+      // nullptr on an invalid OTA data partition, no eligible app slot, or a
+      // flash read error; dereferencing it unguarded crashes the board. This
+      // was polling the unguarded form every 60s.
       const esp_partition_t *p = esp_ota_get_running_partition();
-      return std::string(p->label);
-    update_interval: 60s
+      return p ? std::string(p->label) : std::string("unknown");
+    update_interval: never
 
 
   - platform: version
